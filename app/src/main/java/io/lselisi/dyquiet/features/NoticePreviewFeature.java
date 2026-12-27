@@ -3,22 +3,22 @@ package io.lselisi.dyquiet.features;
 import io.github.libxposed.api.XposedInterface;
 import io.lselisi.dyquiet.HookSupport;
 import io.lselisi.dyquiet.core.NoticeAccess;
-import io.lselisi.dyquiet.rules.DyQuietRules;
+import io.lselisi.dyquiet.core.NoticePreviewPolicy;
 import io.lselisi.dyquiet.util.Diag;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
- * Prevents a hidden interaction from becoming the text preview of the aggregated
- * interaction row on the main message tab.
- *
- * <p>Douyin builds that preview from the newest raw notice ({@code this.v}).
- * Allowed notices (comments, replies, @ and other rows) keep Douyin's original
- * rendering. If the newest notice belongs to a hidden rule, the subtitle is
- * withheld while the native row remains available as the entry to allowed
- * messages. The unread numbers are independently handled by NoticeCountFeature.</p>
+ * Keeps the main interaction-row subtitle useful without exposing hidden likes,
+ * follows or favourites. A visible notice keeps Douyin's own text. When the
+ * newest notice is hidden, the last visible preview for that row is retained;
+ * a fresh process falls back to a neutral entry hint instead of blank or a
+ * hidden event's text.
  */
 public final class NoticePreviewFeature {
     private static final String BASE =
             "com.ss.android.ugc.aweme.socialnotice.session.AbsInteractiveNoticeSessionInteract";
+    private static final ConcurrentHashMap<Integer, String> LAST_VISIBLE = new ConcurrentHashMap<>();
 
     private NoticePreviewFeature() {}
 
@@ -26,18 +26,31 @@ public final class NoticePreviewFeature {
         support.intercept(loader, BASE, "LJJIJIL", 1, new XposedInterface.Hooker() {
             @Override
             public Object intercept(XposedInterface.Chain chain) throws Throwable {
-                Object rendered = chain.proceed();
+                Object self = chain.getThisObject();
+                Object rendered;
                 try {
-                    Object notice = NoticeAccess.field(chain.getThisObject(), "v");
-                    if (DyQuietRules.suppressesNotice(NoticeAccess.typeOf(notice))) {
-                        Diag.verbose("preview withheld");
-                        return "";
-                    }
+                    rendered = chain.proceed();
                 } catch (Throwable error) {
-                    Diag.warn("preview: failed open: " + error);
+                    Diag.warn("preview: native render failed, using fallback: " + error);
+                    rendered = null;
                 }
-                return rendered;
+                // Douyin populates this field while generating the native hint.
+                Object notice = NoticeAccess.field(self, "v");
+                String text = rendered instanceof String ? (String) rendered : "";
+                int group = groupOf(self);
+                boolean hasNotice = notice != null;
+                int type = hasNotice ? NoticeAccess.typeOf(notice) : Integer.MIN_VALUE;
+                if (NoticePreviewPolicy.canDisplay(type, hasNotice) && !text.trim().isEmpty()) {
+                    LAST_VISIBLE.put(group, text);
+                    return rendered;
+                }
+                return NoticePreviewPolicy.choose(hasNotice, type, text, LAST_VISIBLE.get(group));
             }
         });
+    }
+
+    private static int groupOf(Object self) {
+        Object value = NoticeAccess.field(self, "u");
+        return value instanceof Number ? ((Number) value).intValue() : 456;
     }
 }

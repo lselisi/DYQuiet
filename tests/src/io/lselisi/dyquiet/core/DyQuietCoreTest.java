@@ -4,39 +4,15 @@ import io.lselisi.dyquiet.rules.DyQuietRules;
 import io.lselisi.dyquiet.rules.PushRules;
 import io.lselisi.dyquiet.rules.UnreadRules;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 
-/** Dependency-free JVM regression tests for the two pure rule engines. */
+/** Dependency-free JVM regression tests for the pure rules and presentation policies. */
 public final class DyQuietCoreTest {
-    public static final class FakeNotice {
-        public int type;
-        public boolean hasRead;
-        public int[] groups;
-
-        FakeNotice(int type, boolean hasRead, int... groups) {
-            this.type = type;
-            this.hasRead = hasRead;
-            this.groups = groups;
-        }
-
-        @Override
-        public String toString() {
-            return "Notice(" + type + ")";
-        }
-    }
-
     private static int checks;
 
     private static void check(boolean condition, String message) {
         checks++;
         if (!condition) throw new AssertionError(message);
-    }
-
-    private static FakeNotice notice(int type, boolean hasRead, int... groups) {
-        return new FakeNotice(type, hasRead, groups);
     }
 
     private static void rulesAreExplicit() {
@@ -48,37 +24,35 @@ public final class DyQuietCoreTest {
         }
     }
 
-    private static void filterIsNonDestructive() {
-        FakeNotice comment = notice(31, true, 456);
-        FakeNotice reply = notice(31, true, 457);
-        FakeNotice unknown = notice(999, true, 1206);
-        List<Object> input = new ArrayList<Object>(Arrays.<Object>asList(comment, reply, unknown));
-        List<Object> snapshot = new ArrayList<>(input);
-
-        List<Object> result = NoticeFilter.filter(input);
-        check(result == input, "same list instance returned when nothing is removed");
-        check(result.equals(snapshot), "input is untouched");
+    private static void previewShowsAllowedNotice() {
+        String nativeText = "小明 评论了你的图文";
+        check(NoticePreviewPolicy.choose(true, 31, nativeText, null).equals(nativeText),
+                "comment preview stays native");
+        String unknownText = "小明 访问了你的主页";
+        check(NoticePreviewPolicy.choose(true, 999, unknownText, null).equals(unknownText),
+                "unknown visible preview fails open");
+        check(NoticePreviewPolicy.choose(true, 31, "   ", null).equals(NoticePreviewPolicy.FALLBACK),
+                "blank native preview gets a visible fallback");
     }
 
-    private static void filterRemovesOnlyConfiguredRows() {
-        FakeNotice comment = notice(31, false, 456, 660);
-        FakeNotice reply = notice(31, true, 456);
-        FakeNotice like = notice(41, false, 456, 457);
-        FakeNotice follow = notice(33, false, 401);
-        FakeNotice favorite = notice(458, true, 434);
-        FakeNotice unknown = notice(999, true, 1206);
-        FakeNotice nullNotice = null;
-        List<Object> input = new ArrayList<Object>(
-                Arrays.<Object>asList(comment, like, follow, reply, favorite, unknown, nullNotice));
-
-        List<Object> result = NoticeFilter.filter(input);
-        check(result != input, "changed list is a new instance");
-        check(result.size() == 4, "three rows removed, null kept");
-        check(result.get(0) == comment && result.get(1) == reply, "comment and reply kept in order");
-        check(result.get(2) == unknown && result.get(3) == null, "unknown and null entries kept");
-        check(input.size() == 7 && input.get(0) == comment, "original list not mutated");
-        check(NoticeFilter.filter(new ArrayList<Object>()) == null, "empty source maps to null");
-        check(NoticeFilter.filter(null) == null, "null source maps to null");
+    private static void previewNeverLeaksHiddenNotice() {
+        String oldComment = "小明 评论了你的图文";
+        for (int hidden : new int[]{33, 41, 458}) {
+            check(NoticePreviewPolicy.choose(true, hidden, "小红 赞了你的图文", null)
+                            .equals(NoticePreviewPolicy.FALLBACK),
+                    "new hidden notice must not supply preview text: " + hidden);
+            check(NoticePreviewPolicy.choose(true, hidden, "小红 赞了你的图文", oldComment)
+                            .equals(oldComment),
+                    "last allowed preview survives hidden notice: " + hidden);
+        }
+        check(NoticePreviewPolicy.choose(false, Integer.MIN_VALUE, "cached hidden text", null)
+                        .equals(NoticePreviewPolicy.FALLBACK),
+                "native cache without a visible notice is not trusted");
+        check(NoticePreviewPolicy.choose(false, Integer.MIN_VALUE, "cached hidden text", oldComment)
+                        .equals(oldComment),
+                "only our last allowed preview is retained");
+        check(!NoticePreviewPolicy.canDisplay(Integer.MIN_VALUE, true),
+                "missing model type fails closed for preview");
     }
 
     private static void resetCounters() {
@@ -156,8 +130,8 @@ public final class DyQuietCoreTest {
 
     public static void main(String[] args) {
         rulesAreExplicit();
-        filterIsNonDestructive();
-        filterRemovesOnlyConfiguredRows();
+        previewShowsAllowedNotice();
+        previewNeverLeaksHiddenNotice();
         followCountersAreAlwaysHidden();
         interactionCountersFollowCommentFloor();
         counterCacheIsDefensive();

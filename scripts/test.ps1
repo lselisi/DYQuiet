@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $sources = @(
     "tests\src\io\lselisi\dyquiet\core\DyQuietCoreTest.java",
     "app\src\main\java\io\lselisi\dyquiet\core\NoticeAccess.java",
-    "app\src\main\java\io\lselisi\dyquiet\core\NoticeFilter.java",
+    "app\src\main\java\io\lselisi\dyquiet\core\NoticePreviewPolicy.java",
     "app\src\main\java\io\lselisi\dyquiet\rules\UnreadRules.java",
     "app\src\main\java\io\lselisi\dyquiet\rules\PushRules.java",
     "app\src\main\java\io\lselisi\dyquiet\rules\DyQuietRules.java",
