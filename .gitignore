@@ -1,0 +1,8 @@
+.build/
+.tmp/
+.idea/
+.gradle/
+dist/
+signing/
+*.iml
+*.idsig

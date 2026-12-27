@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DYQuiet</string>
+    <string name="module_description">安静地收起关注、点赞、收藏和推广打扰，保留评论与私聊。</string>
+</resources>
