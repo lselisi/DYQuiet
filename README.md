@@ -7,6 +7,8 @@
 - 目标应用：普通版抖音 `com.ss.android.ugc.aweme` 41.6.0
 - 包名：`io.lselisi.dyquiet`
 
+接手维护请先阅读 [交接说明](docs/HANDOFF.md)。
+
 ## 功能概览
 
 内置规则默认启用，无设置页、配置页或网络权限。
@@ -47,3 +49,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 - 0.0.34 的最终静默构建已做安装回归；详细诊断日志仅用于开发构建，正式构建默认关闭。
 - 应用内推送与系统通知通道已实现并通过策略测试，但尚无真实点赞/关注推送样本完成端到端真机验证。
 - 抖音升级后混淆名、分组 ID 或推送结构可能变化，需要重新采样并更新策略。
+
+## 发布约定
+
+- GitHub Release 只保留版本标签与对应的正式 APK，不附加说明、更新日志或自动生成的 Release Notes；已发布版本也遵循同一约定。
+- 发布标签使用 `v<versionName>`，例如 `v0.0.34`；本地构建、验证和已知风险见 [交接说明](docs/HANDOFF.md)。
