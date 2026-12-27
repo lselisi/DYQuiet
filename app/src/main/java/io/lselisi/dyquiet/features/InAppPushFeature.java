@@ -3,14 +3,11 @@ package io.lselisi.dyquiet.features;
 import io.github.libxposed.api.XposedInterface;
 import io.lselisi.dyquiet.HookSupport;
 import io.lselisi.dyquiet.core.NoticeAccess;
+import io.lselisi.dyquiet.core.PushCategoryExtractor;
 import io.lselisi.dyquiet.rules.PushRules;
 import io.lselisi.dyquiet.util.Diag;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Set;
 
 /**
@@ -87,53 +84,17 @@ public final class InAppPushFeature {
     /** Douyin's InnerPushMessage.extraStr is the raw SocialInnerPushMessage JSON. */
     private static Decision inspect(Object push) {
         String raw = string(NoticeAccess.field(push, "extraStr"));
-        Set<String> categories = new HashSet<>();
-        if (!raw.isEmpty()) {
-            try {
-                JSONObject json = new JSONObject(raw);
-                collectCategories(json, categories, 0);
-            } catch (Throwable ignored) {
-                // The handler itself treats malformed JSON as an empty model.
-            }
-        }
-        for (String category : categories) {
-            if (PushRules.suppressesAggregate(category)) {
-                return new Decision(true, "category=" + category);
-            }
-        }
-        if (!categories.isEmpty()) return new Decision(false, "allowed category");
+        Set<String> categories = raw.isEmpty()
+                ? new HashSet<String>() : PushCategoryExtractor.fromText(raw);
         String title = string(NoticeAccess.field(push, "title"));
         String text = string(NoticeAccess.field(push, "text"));
-        if (PushRules.suppressesRendered(title, text)) {
-            return new Decision(true, "structured category absent; rendered event matched");
+        boolean suppress = PushRules.shouldSuppress(categories, title, text);
+        if (suppress) {
+            return new Decision(true, categories.isEmpty()
+                    ? "structured category absent; rendered event matched"
+                    : "categories=" + categories);
         }
-        return new Decision(false, "unknown or allowed");
-    }
-
-    private static void collectCategories(Object value, Set<String> out, int depth) {
-        if (value == null || depth > 3 || out.size() >= 16) return;
-        if (value instanceof JSONObject) {
-            JSONObject object = (JSONObject) value;
-            if (object.has("aggr_notice_type")) {
-                String type = object.optString("aggr_notice_type", "").trim();
-                if (!type.isEmpty()) out.add(type);
-            }
-            Iterator<String> keys = object.keys();
-            while (keys.hasNext() && out.size() < 16) {
-                Object child = object.opt(keys.next());
-                if (child instanceof JSONObject || child instanceof JSONArray) {
-                    collectCategories(child, out, depth + 1);
-                }
-            }
-        } else if (value instanceof JSONArray) {
-            JSONArray array = (JSONArray) value;
-            for (int i = 0; i < array.length() && i < 16 && out.size() < 16; i++) {
-                Object child = array.opt(i);
-                if (child instanceof JSONObject || child instanceof JSONArray) {
-                    collectCategories(child, out, depth + 1);
-                }
-            }
-        }
+        return new Decision(false, categories.isEmpty() ? "unknown or allowed" : "allowed category");
     }
 
     private static String string(Object value) {

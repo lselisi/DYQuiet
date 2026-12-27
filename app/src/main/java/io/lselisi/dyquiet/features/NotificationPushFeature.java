@@ -6,16 +6,12 @@ import android.os.Bundle;
 
 import io.github.libxposed.api.XposedInterface;
 import io.lselisi.dyquiet.HookSupport;
+import io.lselisi.dyquiet.core.PushCategoryExtractor;
 import io.lselisi.dyquiet.rules.PushRules;
 import io.lselisi.dyquiet.util.Diag;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.HashSet;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Last safety net for notifications posted through Android's NotificationManager,
@@ -24,8 +20,6 @@ import java.util.regex.Pattern;
  */
 public final class NotificationPushFeature {
     private static final String MANAGER = "android.app.NotificationManager";
-    private static final Pattern RAW_CATEGORY = Pattern.compile(
-            "\\\\?\"aggr_notice_type\\\\?\"\\s*:\\s*\\\\?\"([^\"\\\\]+)");
 
     private NotificationPushFeature() {}
 
@@ -76,16 +70,13 @@ public final class NotificationPushFeature {
             if (big.length() > text.length()) text = big;
             inspectBundle(extras, categories, 0);
         }
-        for (String category : categories) {
-            if (PushRules.suppressesAggregate(category)) {
-                return new Decision(true, "category=" + category);
-            }
+        boolean suppress = PushRules.shouldSuppress(categories, title, text);
+        if (suppress) {
+            return new Decision(true, categories.isEmpty()
+                    ? "structured category absent; rendered event matched"
+                    : "categories=" + categories);
         }
-        if (!categories.isEmpty()) return new Decision(false, "allowed category");
-        if (PushRules.suppressesRendered(title, text)) {
-            return new Decision(true, "structured category absent; rendered event matched");
-        }
-        return new Decision(false, "unknown or allowed");
+        return new Decision(false, categories.isEmpty() ? "unknown or allowed" : "allowed category");
     }
 
     private static void inspectBundle(Bundle bundle, Set<String> out, int depth) {
@@ -108,51 +99,8 @@ public final class NotificationPushFeature {
                     if (!type.isEmpty()) out.add(type);
                     continue;
                 }
-                inspectText(s, out, depth);
+                PushCategoryExtractor.collectText(s, out, 0);
             }
-        }
-    }
-
-    private static void inspectText(String value, Set<String> out, int depth) {
-        if (value.length() < 2 || value.length() > 200_000 || out.size() >= 16) return;
-        Matcher raw = RAW_CATEGORY.matcher(value);
-        if (raw.find()) {
-            out.add(raw.group(1));
-            return;
-        }
-        String trimmed = value.trim();
-        if (!(trimmed.startsWith("{") || trimmed.startsWith("[")) || depth > 3) return;
-        try {
-            if (trimmed.startsWith("{")) inspectJson(new JSONObject(trimmed), out, depth + 1);
-            else inspectJsonArray(new JSONArray(trimmed), out, depth + 1);
-        } catch (Throwable ignored) {
-            // Not JSON; the raw matcher above already covered escaped payloads.
-        }
-    }
-
-    private static void inspectJson(JSONObject object, Set<String> out, int depth) {
-        if (depth > 4 || out.size() >= 16) return;
-        String type = object.optString("aggr_notice_type", "").trim();
-        if (!type.isEmpty()) {
-            out.add(type);
-            return;
-        }
-        java.util.Iterator<String> keys = object.keys();
-        while (keys.hasNext() && out.size() < 16) {
-            Object child = object.opt(keys.next());
-            if (child instanceof JSONObject) inspectJson((JSONObject) child, out, depth + 1);
-            else if (child instanceof JSONArray) inspectJsonArray((JSONArray) child, out, depth + 1);
-            else if (child instanceof String) inspectText((String) child, out, depth + 1);
-        }
-    }
-
-    private static void inspectJsonArray(JSONArray array, Set<String> out, int depth) {
-        if (depth > 4 || out.size() >= 16) return;
-        for (int i = 0; i < array.length() && i < 16 && out.size() < 16; i++) {
-            Object child = array.opt(i);
-            if (child instanceof JSONObject) inspectJson((JSONObject) child, out, depth + 1);
-            else if (child instanceof JSONArray) inspectJsonArray((JSONArray) child, out, depth + 1);
-            else if (child instanceof String) inspectText((String) child, out, depth + 1);
         }
     }
 

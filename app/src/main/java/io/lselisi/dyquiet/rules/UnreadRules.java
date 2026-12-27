@@ -42,6 +42,16 @@ public final class UnreadRules {
         return value == null ? 0 : value;
     }
 
+    /** Forget one cached raw value, used when a read fails and policy must fail open. */
+    public static void forget(int group) {
+        RAW.remove(group);
+    }
+
+    /** Clear all cached raw values when Douyin replaces its counter store. */
+    public static void clear() {
+        RAW.clear();
+    }
+
     /**
      * Returns the number Douyin should expose for {@code group}. A like/favourite
      * never creates a counter of its own here; allowed comment unread stays intact.
@@ -49,7 +59,11 @@ public final class UnreadRules {
     public static int adjust(int group, int raw) {
         if (raw <= 0) return raw;
         if (FOLLOW.contains(group)) return 0;
-        if (INTERACTION.contains(group)) return Math.min(raw, raw(COMMENTS));
+        if (INTERACTION.contains(group)) {
+            Integer comments = RAW.get(COMMENTS);
+            if (comments == null || comments < 0) return raw;
+            return Math.min(raw, comments);
+        }
         return raw;
     }
 

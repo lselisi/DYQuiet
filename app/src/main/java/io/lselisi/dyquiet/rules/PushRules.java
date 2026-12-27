@@ -1,6 +1,7 @@
 package io.lselisi.dyquiet.rules;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Locale;
@@ -46,6 +47,22 @@ public final class PushRules {
     /** True only when the structured category is missing and the rendered text is unambiguous. */
     public static boolean suppressesRendered(String title, String text) {
         return TITLE.matcher(normalize(title)).matches() || BODY.matcher(normalize(text)).matches();
+    }
+
+    /**
+     * Decides a push from its structured categories first. Any allowed or unknown
+     * category keeps the whole push: a merged like+comment payload must never hide
+     * the comment. Only a non-empty set made solely of hidden categories suppresses.
+     * Rendered-text matching is the fallback only when no category was found.
+     */
+    public static boolean shouldSuppress(Collection<String> categories, String title, String text) {
+        if (categories != null && !categories.isEmpty()) {
+            for (String category : categories) {
+                if (!suppressesAggregate(category)) return false;
+            }
+            return true;
+        }
+        return suppressesRendered(title, text);
     }
 
     private static String normalize(String value) {

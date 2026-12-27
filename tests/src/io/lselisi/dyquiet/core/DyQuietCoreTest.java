@@ -5,6 +5,8 @@ import io.lselisi.dyquiet.rules.PushRules;
 import io.lselisi.dyquiet.rules.UnreadRules;
 
 import java.util.Map;
+import java.util.Arrays;
+import java.util.Collections;
 
 /** Dependency-free JVM regression tests for the pure rules and presentation policies. */
 public final class DyQuietCoreTest {
@@ -56,9 +58,7 @@ public final class DyQuietCoreTest {
     }
 
     private static void resetCounters() {
-        for (int group : new int[]{44, 401, 434, 436, 456, 457, 487, 567, 660, 1200, 1206, 999}) {
-            UnreadRules.recordRaw(group, 0);
-        }
+        UnreadRules.clear();
     }
 
     private static void followCountersAreAlwaysHidden() {
@@ -85,6 +85,10 @@ public final class DyQuietCoreTest {
         UnreadRules.recordRaw(44, 0);
         check(UnreadRules.adjust(456, 9) == 0, "only hidden interactions -> zero");
         check(UnreadRules.adjust(456, 0) == 0, "zero stays zero");
+        UnreadRules.clear();
+        check(UnreadRules.adjust(456, 60) == 60, "unknown comment counter fails open");
+        UnreadRules.recordRaw(44, -1);
+        check(UnreadRules.adjust(456, 60) == 60, "negative comment counter fails open");
     }
 
     private static void counterCacheIsDefensive() {
@@ -95,6 +99,9 @@ public final class DyQuietCoreTest {
         copy.put(456, 999);
         check(UnreadRules.raw(456) == 17, "caller cannot mutate internal cache");
         check(UnreadRules.raw(999) == 0, "unknown cached group defaults to zero");
+        UnreadRules.clear();
+        check(UnreadRules.snapshot().isEmpty(), "store replacement clears cached counts");
+        check(UnreadRules.adjust(456, 60) == 60, "cleared comment counter fails open");
     }
 
     private static void pushCategoriesUseStructuredRules() {
@@ -128,6 +135,23 @@ public final class DyQuietCoreTest {
         }
     }
 
+    private static void pushMixedCategoriesKeepAllowedEvents() {
+        check(!PushRules.shouldSuppress(Arrays.asList("digg", "comment"), "", ""),
+                "mixed like+comment push is kept");
+        check(!PushRules.shouldSuppress(Arrays.asList("digg", "follow", "comment_reply"), "", ""),
+                "any allowed category keeps the whole push");
+        check(PushRules.shouldSuppress(Arrays.asList("digg", "follow", "favourite"), "", ""),
+                "all-hidden category set is suppressed");
+        check(PushRules.shouldSuppress(Collections.singletonList("digg"), "张三 评论了你", "评论"),
+                "structured category is authoritative over rendered text");
+        check(!PushRules.shouldSuppress(Arrays.asList("digg", "unknown_new_type"), "", ""),
+                "unknown category fails open");
+        check(PushRules.shouldSuppress(Collections.emptyList(), "张三关注了你", ""),
+                "absent category uses conservative rendered fallback");
+        check(!PushRules.shouldSuppress(Arrays.asList("comment", null, ""), "", ""),
+                "blank or unknown categories fail open");
+    }
+
     public static void main(String[] args) {
         rulesAreExplicit();
         previewShowsAllowedNotice();
@@ -137,6 +161,7 @@ public final class DyQuietCoreTest {
         counterCacheIsDefensive();
         pushCategoriesUseStructuredRules();
         pushTextFallbackIsConservative();
+        pushMixedCategoriesKeepAllowedEvents();
         System.out.println("DyQuietCoreTest: " + checks + " checks passed");
     }
 }
